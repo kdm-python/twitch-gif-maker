@@ -30,6 +30,9 @@ Keyboard mappings:
     - ]: Increase output speed
 - Work mode
     - l: Toggle live update or static mode
+- Workspace
+    - i: Show or hide the source panel
+    - o: Show or hide the settings panel
 
 Live mode: automatically apply changes to the output preview as you adjust settings.
 Static mode: will only apply changes when you explicitly generate the output preview.
@@ -94,6 +97,13 @@ SHORTCUT_HELP: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         ),
     ),
     ("Work mode", (("L", "Toggle live preview / locked preview"),)),
+    (
+        "Workspace",
+        (
+            ("I", "Show or hide the source panel"),
+            ("O", "Show or hide the settings panel"),
+        ),
+    ),
 )
 
 
@@ -154,6 +164,18 @@ class ShortcutManager:
         self._register("reset_crop", Qt.Key.Key_R, window._shortcut_reset_crop)
         self._register(
             "toggle_preview_lock", Qt.Key.Key_L, window.preview_lock_button.toggle
+        ).setAutoRepeat(False)
+
+        # Workspace panels
+        self._register(
+            "toggle_source_panel",
+            Qt.Key.Key_I,
+            lambda: window.workspace.toggle_panel("source"),
+        ).setAutoRepeat(False)
+        self._register(
+            "toggle_settings_panel",
+            Qt.Key.Key_O,
+            lambda: window.workspace.toggle_panel("settings"),
         ).setAutoRepeat(False)
 
         self._register(

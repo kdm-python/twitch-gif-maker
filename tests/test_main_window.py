@@ -5,7 +5,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QProcess, QSettings, Qt
-from PySide6.QtGui import QFont, QKeySequence
+from PySide6.QtGui import QFont, QImage, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -27,49 +27,98 @@ from gifmaker.models.render_settings import (
 )
 
 
-def test_main_window_uses_splitter_for_resizable_preview_sections() -> None:
+def test_main_window_uses_horizontal_splitter_for_adjustable_side_panels() -> None:
     app = QApplication.instance() or QApplication([])
     window = MainWindow()
-
-    resizable_container = window.preview_splitter
-
-    assert isinstance(resizable_container, QSplitter)
-    assert resizable_container.count() == 2
-    assert isinstance(resizable_container.widget(0), QGroupBox)
-    assert isinstance(resizable_container.widget(1), QGroupBox)
-    assert resizable_container.widget(0) is window.preview_panel
-    assert resizable_container.widget(1).isAncestorOf(window.gif_preview_label)
-
-    app.quit()
+    window.resize(1440, 900)
+    window.show()
+    app.processEvents()
+    splitter = window.preview_splitter
+    assert isinstance(splitter, QSplitter)
+    assert splitter.orientation() == Qt.Horizontal
+    assert splitter.count() == 3
+    assert splitter.widget(0) is window.preview_panel
+    assert splitter.widget(1).isAncestorOf(window.gif_preview_label)
+    assert splitter.widget(2).isAncestorOf(window.export_controls_panel)
+    assert splitter.sizes()[1] > splitter.sizes()[0]
+    splitter.setSizes([330, 700, 350])
+    app.processEvents()
+    assert splitter.sizes()[0] >= 330
+    window.close()
 
 
 def test_main_window_allows_tighter_horizontal_minimum() -> None:
     app = QApplication.instance() or QApplication([])
     window = MainWindow()
+    assert window.minimumWidth() <= 640
+    assert window.minimumHeight() == 500
+    window.close()
+    app.processEvents()
 
-    assert window.minimumWidth() <= 760
-    assert window.minimumHeight() >= 500
 
-    app.quit()
-
-
-def test_main_window_gives_more_space_to_preview_panels() -> None:
+def test_compact_sidebar_sits_beside_and_resizes_the_complete_preview() -> None:
     app = QApplication.instance() or QApplication([])
     window = MainWindow()
+    window.resize(760, 540)
+    window.show()
+    app.processEvents()
+    canvas = window.gif_preview_label.size()
+    assert canvas.width() > 680
+    assert canvas.height() > 340
+    for name in ("source", "settings"):
+        window.workspace.buttons[name].click()
+        app.processEvents()
+        assert window.workspace.active_panel == name
+        assert window.workspace.drawer.isVisible()
+        assert window.preview_splitter.count() == 2
+        assert window.gif_preview_label.width() < canvas.width()
+        assert window.gif_preview_label.height() == canvas.height()
+        drawer_rect = window.workspace.drawer.rect()
+        drawer_rect.moveTopLeft(
+            window.workspace.drawer.mapTo(window.workspace, drawer_rect.topLeft())
+        )
+        preview_rect = window.gif_preview_label.rect()
+        preview_rect.moveTopLeft(
+            window.gif_preview_label.mapTo(window.workspace, preview_rect.topLeft())
+        )
+        assert not drawer_rect.intersects(preview_rect)
+        assert window.workspace.drawer.width() < window.workspace.width() // 2
+        window.workspace.close_drawer()
+    window.workspace.close_drawer()
+    assert window.workspace.active_panel is None
+    assert window.gif_preview_label.size() == canvas
+    window.close()
+
+
+def test_workspace_shortcuts_toggle_source_and_settings_like_their_buttons() -> None:
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    window.resize(760, 540)
     window.show()
     app.processEvents()
 
-    assert window.preview_panel.video_widget.minimumHeight() <= 140
-    assert window.preview_panel.acceptDrops()
-    assert window.preview_panel.video_widget.acceptDrops()
-    assert window.gif_preview_label.minimumHeight() <= 180
+    source = window.shortcut_manager.shortcuts["toggle_source_panel"]
+    settings = window.shortcut_manager.shortcuts["toggle_settings_panel"]
 
-    sizes = window.preview_splitter.sizes()
-    assert sizes[0] >= 200
-    assert abs(sizes[1] - sizes[0]) <= 1
+    source.activated.emit()
+    app.processEvents()
+    assert window.workspace.active_panel == "source"
+    assert window.workspace.buttons["source"].isChecked()
 
+    source.activated.emit()
+    app.processEvents()
+    assert window.workspace.active_panel is None
+
+    settings.activated.emit()
+    app.processEvents()
+    assert window.workspace.active_panel == "settings"
+    assert window.workspace.buttons["settings"].isChecked()
+
+    source.activated.emit()
+    app.processEvents()
+    assert window.workspace.active_panel == "source"
+    assert not window.workspace.buttons["settings"].isChecked()
     window.close()
-    app.quit()
 
 
 def test_dropped_non_mp4_shows_an_explanatory_dialog(tmp_path: Path) -> None:
@@ -107,25 +156,6 @@ def test_dropped_mp4_uses_the_existing_video_loading_path(tmp_path: Path) -> Non
 
     assert window.current_video_path == str(source)
     load_preview.assert_called_once_with(str(source), video_info, None)
-    app.quit()
-
-
-def test_export_controls_panel_compacts_action_buttons_below_inputs() -> None:
-    app = QApplication.instance() or QApplication([])
-    window = MainWindow()
-    panel = window.export_controls_panel
-
-    assert hasattr(panel, "primary_row")
-    assert hasattr(panel, "button_row")
-    assert panel.primary_row is not None
-    assert panel.button_row is not None
-
-    panel._apply_layout_mode(700)
-    assert panel._compact_mode is True
-
-    panel._apply_layout_mode(1100)
-    assert panel._compact_mode is False
-
     app.quit()
 
 
@@ -239,6 +269,10 @@ def test_shortcut_manager_registers_expected_key_bindings() -> None:
     assert manager.shortcuts["end_right"].key() == QKeySequence(Qt.Key.Key_N)
     assert manager.shortcuts["open_file"].key() == QKeySequence("Shift+O")
     assert manager.shortcuts["export_file"].key() == QKeySequence("Shift+E")
+    assert manager.shortcuts["toggle_source_panel"].key() == QKeySequence(Qt.Key.Key_I)
+    assert manager.shortcuts["toggle_settings_panel"].key() == QKeySequence(Qt.Key.Key_O)
+    assert not manager.shortcuts["toggle_source_panel"].autoRepeat()
+    assert not manager.shortcuts["toggle_settings_panel"].autoRepeat()
     assert manager.shortcuts["apply_crop"].key() == QKeySequence(Qt.Key.Key_A)
     assert manager.shortcuts["reset_crop"].key() == QKeySequence(Qt.Key.Key_R)
     assert manager.shortcuts["output_speed_down"].key() == QKeySequence(
@@ -289,6 +323,7 @@ def test_file_menu_contains_shortcuts_action_and_opens_reference_dialog() -> Non
         "File management",
         "Output preview controls",
         "Work mode",
+        "Workspace",
     ]
     dialog.close()
     app.quit()
@@ -402,10 +437,10 @@ def test_main_window_has_compact_player_controls_and_inline_selection_length() -
     controls = window.preview_panel.controls_layout
     assert controls.itemAtPosition(0, 0).widget() is window.play_button
     assert controls.itemAtPosition(0, 1).widget() is window.playback_speed_combo
-    assert controls.itemAtPosition(0, 2).widget() is window.seek_slider
-    assert controls.itemAtPosition(0, 3).widget() is window.seek_time_label
-    assert controls.itemAtPosition(0, 4).widget() is window.clip_selection_label
-    assert controls.itemAtPosition(0, 5).widget() is window.mute_button
+    assert controls.itemAtPosition(1, 0).widget() is window.seek_slider
+    assert controls.itemAtPosition(3, 0).widget() is window.seek_time_label
+    assert controls.itemAtPosition(4, 0).widget() is window.clip_selection_label
+    assert controls.itemAtPosition(0, 2).widget() is window.mute_button
     assert window.clip_selection_label.text() == "Length: —"
     assert window.mute_button.text() == ""
     assert window.mute_button.toolTip() == "Mute video audio"
@@ -423,17 +458,14 @@ def test_main_window_has_compact_player_controls_and_inline_selection_length() -
     app.quit()
 
 
-def test_footer_omits_source_path_and_places_output_on_its_own_row() -> None:
+def test_metadata_lives_with_source_and_footer_can_shrink() -> None:
     app = QApplication.instance() or QApplication([])
     window = MainWindow()
 
     assert not hasattr(window, "video_file_label")
-    info = window.output_summary_label.parentWidget().layout().itemAt(1).layout()
-    metadata = info.itemAt(0).layout()
-    output = info.itemAt(1).layout()
-    assert output.itemAt(0).widget() is window.output_summary_label
-    assert metadata.itemAt(0).widget() is window.video_meta_label
-    assert metadata.itemAt(1).widget() is window.render_status_frame
+    assert window.preview_panel.isAncestorOf(window.video_meta_label)
+    assert window.render_status_frame.isAncestorOf(window.export_status_label)
+    assert window.output_summary_label.minimumWidth() == 0
 
     window.update_video_info(
         "/var/folders/example/temp.mp4",
@@ -535,7 +567,7 @@ def test_format_switch_preserves_shared_controls_and_webp_quality() -> None:
     app.quit()
 
 
-def test_export_controls_keep_preview_playback_on_the_primary_row() -> None:
+def test_preview_playback_remains_available_outside_settings() -> None:
     """The generated preview has one compact play/pause control on the first row."""
     app = QApplication.instance() or QApplication([])
     window = MainWindow()
@@ -544,8 +576,8 @@ def test_export_controls_keep_preview_playback_on_the_primary_row() -> None:
     assert not hasattr(panel, "export_start_input")
     assert not hasattr(panel, "export_end_input")
     button = panel.gif_preview_play_pause_button
-    assert panel.primary_layout.indexOf(button) >= 0
-    assert panel.secondary_layout.indexOf(button) == -1
+    assert not panel.isAncestorOf(button)
+    assert window.centralWidget().isAncestorOf(button)
     assert button.text() == ""
     assert button.size().width() == button.size().height() == 32
 
@@ -809,3 +841,98 @@ def test_main_window_keeps_preview_controller_callback_adapters() -> None:
         changed.assert_called_once_with(3)
 
     app.quit()
+
+
+def test_resize_preserves_selection_settings_and_sidebar_widths() -> None:
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    window.show()
+    window.resize(1440, 900)
+    app.processEvents()
+    window.seek_slider.setRange(0, 100)
+    window.seek_slider.set_total_frames(101)
+    window.seek_slider.set_selection(12, 70)
+    window.output_speed_slider.setValue(150)
+    window.preview_lock_button.setChecked(True)
+    window.preview_splitter.setSizes([310, 780, 330])
+    app.processEvents()
+    sizes = window.preview_splitter.sizes()
+    selection = window.seek_slider.selection()
+    try:
+        for width, height in ((1050, 800), (640, 500), (760, 540)):
+            window.resize(width, height)
+            app.processEvents()
+            for name in ("source", "settings"):
+                window.workspace.toggle_panel(name)
+                app.processEvents()
+                panel = window.workspace.panels[name]
+                assert panel.isVisible()
+                if name == "settings":
+                    assert panel.horizontalScrollBar().maximum() == 0
+                assert window.workspace.rect().contains(window.workspace.drawer.geometry())
+                assert window.preview_splitter.count() == 2
+                drawer_rect = window.workspace.drawer.rect()
+                drawer_rect.moveTopLeft(
+                    window.workspace.drawer.mapTo(window.workspace, drawer_rect.topLeft())
+                )
+                preview_rect = window.gif_preview_label.rect()
+                preview_rect.moveTopLeft(
+                    window.gif_preview_label.mapTo(
+                        window.workspace, preview_rect.topLeft()
+                    )
+                )
+                assert not drawer_rect.intersects(preview_rect)
+            window.workspace.close_drawer()
+            assert window.more_button.isVisible()
+            assert window.generate_preview_button.isVisible()
+            assert window.export_button.isVisible()
+            assert window.gif_preview_play_pause_button.isVisible()
+            assert window.seek_slider.selection() == selection
+            assert window.output_speed_slider.value() == 150
+            assert window.preview_lock_button.isChecked()
+        window.resize(1440, 900)
+        app.processEvents()
+        assert not window.workspace.compact
+        assert window.preview_splitter.sizes() == sizes
+        window.workspace.buttons["source"].click()
+        app.processEvents()
+        assert window.workspace.panels["source"].isHidden()
+        window.workspace.buttons["source"].click()
+        assert window.workspace.panels["source"].isVisible()
+    finally:
+        window.close()
+
+
+def test_source_video_fits_without_scrolling_and_controls_stay_visible() -> None:
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    window.show()
+    panel = window.preview_panel
+    image = QImage(1920, 1080, QImage.Format_RGB32)
+    image.fill(Qt.red)
+    panel.animation_widget.set_frame(image)
+    try:
+        for width, height in ((1440, 500), (640, 500), (1050, 800)):
+            window.resize(width, height)
+            app.processEvents()
+            if window.workspace.compact and window.workspace.active_panel != "source":
+                window.workspace.toggle_panel("source")
+            for surface in (panel.video_widget, panel.animation_widget):
+                panel.source_stack.setCurrentWidget(surface)
+                app.processEvents()
+                for widget in (surface, window.play_button, window.playback_speed_combo,
+                               window.mute_button, window.seek_slider):
+                    assert widget.isVisible()
+                    rect = widget.rect()
+                    rect.moveTopLeft(widget.mapTo(window.workspace, rect.topLeft()))
+                    assert window.workspace.rect().contains(rect)
+                assert surface.height() <= panel.height()
+            assert panel.animation_widget.alignment() == Qt.AlignCenter
+            assert panel.video_widget.aspectRatioMode() == Qt.KeepAspectRatio
+            pixmap = panel.animation_widget.pixmap()
+            assert pixmap.width() <= panel.animation_widget.width()
+            assert pixmap.height() <= panel.animation_widget.height()
+            assert window.clip_selection_label.geometry().bottom() <= panel.height()
+            assert not hasattr(panel, "content_scroll")
+    finally:
+        window.close()

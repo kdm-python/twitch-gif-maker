@@ -46,6 +46,10 @@ libwebp is used because it correctly applies frame composition, blending, dispos
 
 Source preparation runs on a worker thread. The existing source remains available until the new source has prepared successfully. A failed or unsupported input leaves the current source intact and reports the error. A later request supersedes an earlier asynchronous load. Closing a source deletes its temporary PNG directory.
 
+## Responsive workspace
+
+`gui.views.preview_workspace.PreviewWorkspace` composes a horizontal splitter with source, output, and settings. The output receives the extra width; the sidebars can be resized or hidden. Below 1280 logical pixels, source and settings become mutually exclusive: the selected panel is inserted beside the output in the splitter, and the output scales into the remaining space so its full canvas stays visible. Returning to the wide layout requires 1320 pixels to avoid oscillation at the boundary and restores the previous splitter sizes. The same widget instances move between layouts, preserving playback, selection, crop, and output settings. Settings has its own scroll area. Source scales and centers its video within the available space without scrolling, keeping transport and timeline controls pinned at the bottom. The footer keeps generation, export, preview playback, and lock controls visible, moves file actions into More below 1100 pixels, and elides long readouts without imposing a minimum window width. Window resizing is no longer capped to the display on which the application launched.
+
 ## Source preview and timeline
 
 The source panel contains a stack with the existing `QVideoWidget` for MP4 and an `AnimationSurface` for decoded WebP frames. The surrounding controls and layout are shared.

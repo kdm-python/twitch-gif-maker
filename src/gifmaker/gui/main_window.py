@@ -34,9 +34,9 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QPushButton,
     QSizePolicy,
-    QSplitter,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
@@ -50,13 +50,15 @@ from gifmaker.gui.shortcut_manager import SHORTCUT_HELP, ShortcutManager
 from gifmaker.gui.themes import THEMES, apply_theme
 from gifmaker.gui.views.activity_indicator import ActivityIndicator
 from gifmaker.gui.views.crop_overlay_label import CropOverlayLabel
+from gifmaker.gui.views.elided_label import ElidedLabel
 from gifmaker.gui.views.export_controls_panel import ExportControlsPanel
+from gifmaker.gui.views.preview_workspace import PreviewWorkspace
 from gifmaker.gui.views.video_preview_panel import VideoPreviewPanel
 from gifmaker.models.render_settings import RenderSettings, RenderSpec
 from gifmaker.models.video_info import VideoInfo
 
 
-class RenderStatusLabel(QLabel):
+class RenderStatusLabel(ElidedLabel):
     """Status text that automatically shows activity for active render jobs."""
 
     def __init__(self, activity_indicator: ActivityIndicator, parent=None) -> None:
@@ -262,20 +264,11 @@ class MainWindow(QMainWindow):
         self._expose_export_widgets()
         self.export_controls_panel.bind_window(self)
 
-        self.preview_splitter = QSplitter(Qt.Vertical)
-        self.preview_splitter.setObjectName("preview_splitter")
-        self.preview_splitter.setChildrenCollapsible(False)
-        self.preview_splitter.addWidget(self.preview_panel)
-        self.preview_splitter.addWidget(gif_preview)
-        # Initial height weights: [video player, output preview].
-        # For example, [450, 550] gives approximately 45% / 55%.
-        self.preview_splitter.setSizes([500, 500])
-        self.preview_splitter.setStretchFactor(0, 1)
-        self.preview_splitter.setStretchFactor(1, 1)
-
-        # Keep both previews resizable using the divider.
-        layout.addWidget(self.preview_splitter, stretch=1)
-        layout.addWidget(self.export_controls_panel)
+        self.workspace = PreviewWorkspace(
+            self.preview_panel, gif_preview, self.export_controls_panel, self
+        )
+        self.preview_splitter = self.workspace.splitter
+        layout.addWidget(self.workspace, stretch=1)
         layout.addWidget(self.create_bottom_toolbar())
         self.setCentralWidget(central)
         self.selection_changed.connect(self.render_controller.on_render_setting_changed)
@@ -327,6 +320,7 @@ class MainWindow(QMainWindow):
         group = QGroupBox("Output Preview")
         group.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
         layout = QVBoxLayout(group)
+        layout.setContentsMargins(4, 4, 4, 4)
         self.gif_preview_label = CropOverlayLabel("Generate preview to display animation")
         self.gif_preview_label.setAlignment(Qt.AlignCenter)
         self.gif_preview_label.setMinimumHeight(180)
@@ -342,28 +336,52 @@ class MainWindow(QMainWindow):
         return group
 
     def create_bottom_toolbar(self) -> QWidget:
-        """Create the file-metadata footer and its primary file actions."""
+        """Keep preview actions visible and secondary file actions in a compact menu."""
         toolbar = QWidget(self)
-        layout = QHBoxLayout(toolbar)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(10)
-        info = QVBoxLayout()
-        info.setContentsMargins(0, 0, 0, 0)
-        info.setSpacing(2)
-        self.video_meta_label = QLabel(
-            "Duration: - | Resolution: - | FPS: - | Codec: -"
-        )
+        root = QVBoxLayout(toolbar)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(4)
+        layout = QHBoxLayout()
+        layout.setSpacing(6)
+        self.video_meta_label = QLabel("Duration: - | Resolution: - | FPS: - | Codec: -")
+        self.video_meta_label.setWordWrap(True)
+        self.video_meta_label.setMinimumWidth(0)
+        self.preview_panel.content_layout.addWidget(self.video_meta_label)
+        self.open_button = QPushButton("Open Video File")
+        self.open_button.clicked.connect(self.open_file_dialog)
+        self.clip_button = QPushButton("Open Twitch Clip")
+        self.clip_button.clicked.connect(self.open_clip_dialog)
+        self.subtitle_button = QPushButton("Subtitles (S)")
+        self.subtitle_button.clicked.connect(self.open_subtitles)
+        self.more_button = QPushButton("More")
+        menu = QMenu(self.more_button)
+        menu.addAction("Open Video File…", self.open_file_dialog)
+        menu.addAction("Open Twitch Clip…", self.open_clip_dialog)
+        menu.addAction("Subtitles (S)…", self.open_subtitles)
+        self.more_button.setMenu(menu)
+        self.export_button = QPushButton("Export")
+        self.export_button.clicked.connect(self.export_gif_from_selection)
+        self.preview_lock_button = QPushButton()
+        self.preview_lock_button.setCheckable(True)
+        self.preview_lock_button.setFixedWidth(34)
+        self.preview_lock_button.toggled.connect(self._set_preview_locked)
+        self._update_preview_lock_button(False)
+        layout.addWidget(self.gif_preview_play_pause_button)
+        layout.addWidget(self.preview_lock_button)
+        layout.addWidget(self.open_button)
+        layout.addWidget(self.clip_button)
+        layout.addWidget(self.subtitle_button)
+        layout.addStretch(1)
+        layout.addWidget(self.generate_preview_button)
+        layout.addWidget(self.export_button)
+        layout.addWidget(self.more_button)
+        root.addLayout(layout)
+        status = QHBoxLayout()
+        self.output_summary_label = ElidedLabel("Output: Select a clip range")
+        status.addWidget(self.output_summary_label, 1)
         self.render_status_frame = QFrame(toolbar)
-        self.render_status_frame.setObjectName("render_status_frame")
-        self.render_status_frame.setStyleSheet(
-            "QFrame#render_status_frame {"
-            " background: palette(alternate-base);"
-            " border: 1px solid palette(mid);"
-            " border-radius: 6px;"
-            "}"
-        )
         status_layout = QHBoxLayout(self.render_status_frame)
-        status_layout.setContentsMargins(7, 2, 7, 2)
+        status_layout.setContentsMargins(4, 0, 0, 0)
         status_layout.setSpacing(5)
         self.render_activity_indicator = ActivityIndicator(self.render_status_frame)
         self.export_status_label = RenderStatusLabel(
@@ -371,37 +389,20 @@ class MainWindow(QMainWindow):
         )
         self.export_status_label.setText("Status: -")
         status_layout.addWidget(self.render_activity_indicator)
-        status_layout.addWidget(self.export_status_label)
-        self.output_summary_label = QLabel("Output: Select a clip range")
-        metadata_row = QHBoxLayout()
-        metadata_row.addWidget(self.video_meta_label)
-        metadata_row.addWidget(self.render_status_frame)
-        metadata_row.addStretch(1)
-        output_row = QHBoxLayout()
-        output_row.addWidget(self.output_summary_label)
-        output_row.addStretch(1)
-        info.addLayout(metadata_row)
-        info.addLayout(output_row)
-        self.open_button = QPushButton("Open Video File")
-        self.open_button.clicked.connect(self.open_file_dialog)
-        self.clip_button = QPushButton("Open Twitch Clip")
-        self.clip_button.clicked.connect(self.open_clip_dialog)
-        self.export_button = QPushButton("Export")
-        self.export_button.clicked.connect(self.export_gif_from_selection)
-        self.subtitle_button = QPushButton("Subtitles (S)")
-        self.subtitle_button.clicked.connect(self.open_subtitles)
-        self.preview_lock_button = QPushButton()
-        self.preview_lock_button.setCheckable(True)
-        self.preview_lock_button.setFixedWidth(34)
-        self.preview_lock_button.toggled.connect(self._set_preview_locked)
-        self._update_preview_lock_button(False)
-        layout.addWidget(self.preview_lock_button)
-        layout.addLayout(info, stretch=1)
-        layout.addWidget(self.open_button)
-        layout.addWidget(self.clip_button)
-        layout.addWidget(self.export_button)
-        layout.addWidget(self.subtitle_button)
+        status_layout.addWidget(self.export_status_label, 1)
+        self.render_status_frame.setMinimumWidth(0)
+        status.addWidget(self.render_status_frame, 1)
+        root.addLayout(status)
+        self._update_toolbar_mode()
         return toolbar
+
+    def _update_toolbar_mode(self) -> None:
+        if not hasattr(self, "more_button"):
+            return
+        compact = self.width() < 1100
+        for button in (self.open_button, self.clip_button, self.subtitle_button):
+            button.setVisible(not compact)
+        self.more_button.setVisible(compact)
 
     def open_subtitles(self) -> None:
         self.subtitle_controller.open()
@@ -457,7 +458,7 @@ class MainWindow(QMainWindow):
         fps: float,
         codec: str,
     ) -> None:
-        """Update the compact source-file metadata displayed in the footer."""
+        """Update the source-file metadata in the Source panel."""
         self.video_meta_label.setText(
             f"Duration: {duration:.2f}s | Resolution: {width}x{height} | FPS: {fps:.2f} | Codec: {codec}"
         )
@@ -466,6 +467,7 @@ class MainWindow(QMainWindow):
         """Resize generated-preview content while views manage their own layout."""
         super().resizeEvent(event)
         self.preview_controller.update_scaled_size()
+        self._update_toolbar_mode()
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Release temporary preview assets when the application closes."""
@@ -493,11 +495,10 @@ class MainWindow(QMainWindow):
         screen = self.screen() or QGuiApplication.primaryScreen()
         if screen is None:
             self.resize(1050, 800)
-            self.setMinimumSize(760, 660)
+            self.setMinimumSize(640, 500)
             return
         available = screen.availableGeometry()
-        self.setMinimumSize(760, 660)
-        self.setMaximumSize(available.width(), available.height())
+        self.setMinimumSize(640, 500)
         self.resize(min(1050, available.width()), min(800, available.height()))
 
     # Shortcut adapters retain the existing ShortcutManager API.

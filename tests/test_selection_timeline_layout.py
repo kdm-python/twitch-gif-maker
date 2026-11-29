@@ -26,6 +26,8 @@ def test_timestamps_follow_markers_without_clipping_or_overlapping(theme):
     slider.setRange(0, 3000)
     slider.set_total_frames(3001)
     window.show()
+    window.workspace.toggle_panel("source")
+    app.processEvents()
     times = window.preview_panel.selection_times
     try:
         for width, height in ((1050, 760), (760, 540), (1050, 1000)):
@@ -48,11 +50,6 @@ def test_timestamps_follow_markers_without_clipping_or_overlapping(theme):
                 )
                 assert window.preview_panel.rect().contains(window.mute_button.geometry())
 
-        # A taller window keeps the default balance and allows manual resizing.
-        source, output = window.preview_splitter.sizes()
-        assert 0.49 < output / (source + output) < 0.51
-        window.preview_splitter.setSizes([600, 400])
-        assert window.preview_splitter.sizes()[0] > window.preview_splitter.sizes()[1]
     finally:
         window.close()
         apply_theme(app, previous_theme)
@@ -67,6 +64,7 @@ def test_marker_dragging_and_keyboard_nudges_refresh_inline_readouts():
     slider.setRange(0, 3000)
     slider.set_total_frames(3001)
     window.show()
+    window.workspace.toggle_panel("source")
     app.processEvents()
     try:
         slider.set_selection(1000, 2000)

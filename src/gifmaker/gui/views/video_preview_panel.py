@@ -76,8 +76,8 @@ class AnimationSurface(QLabel):
         super().__init__(parent)
         self._frame = QPixmap()
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setMinimumHeight(140)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setMinimumHeight(0)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         self.setStyleSheet("border: 1px solid palette(mid);")
 
     def set_frame(self, image):
@@ -143,7 +143,7 @@ class VideoPreviewPanel(QGroupBox):
     fileDropped = Signal(str)
 
     def __init__(self, parent=None) -> None:
-        super().__init__("Video Preview", parent)
+        super().__init__("Source video", parent)
         self.setAcceptDrops(True)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
         self._layout = QVBoxLayout(self)
@@ -151,9 +151,10 @@ class VideoPreviewPanel(QGroupBox):
         self._layout.setSpacing(6)
 
         self.video_widget = VideoDropWidget(self)
-        self.video_widget.setMinimumHeight(140)
+        self.video_widget.setMinimumHeight(0)
         self.video_widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.video_widget.setStyleSheet("border: 1px solid palette(mid);")
+        self.video_widget.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
         self.video_widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.video_widget.fileDropped.connect(self.fileDropped)
         self.video_widget.dragActiveChanged.connect(self._set_drop_highlight)
@@ -199,22 +200,28 @@ class VideoPreviewPanel(QGroupBox):
 
         controls_layout.addWidget(self.play_button, 0, 0)
         controls_layout.addWidget(self.playback_speed_combo, 0, 1)
-        controls_layout.addWidget(self.seek_slider, 0, 2)
-        controls_layout.addWidget(self.seek_time_label, 0, 3)
-        controls_layout.addWidget(self.clip_selection_label, 0, 4)
-        controls_layout.addWidget(self.mute_button, 0, 5)
-        controls_layout.setColumnStretch(2, 1)
-
+        controls_layout.addWidget(self.mute_button, 0, 2)
+        controls_layout.setColumnStretch(1, 1)
+        controls_layout.addWidget(self.seek_slider, 1, 0, 1, 3)
         self.selection_times = SelectionTimeLabels(self.seek_slider, self)
         self.start_frame_label = self.selection_times.start_label
         self.end_frame_label = self.selection_times.end_label
-        controls_layout.addWidget(self.selection_times, 1, 2)
+        controls_layout.addWidget(self.selection_times, 2, 0, 1, 3)
+        controls_layout.addWidget(self.seek_time_label, 3, 0, 1, 3)
+        controls_layout.addWidget(self.clip_selection_label, 4, 0, 1, 3)
 
         self.animation_widget = AnimationSurface(self)
         self.source_stack = QStackedWidget(self)
         self.source_stack.addWidget(self.video_widget)
         self.source_stack.addWidget(self.animation_widget)
-        self._layout.addWidget(self.source_stack)
+        # The picture fits the available space; transport stays pinned below it.
+        self.source_stack.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        content = QWidget()
+        self.content_layout = QVBoxLayout(content)
+        self.content_layout.setContentsMargins(0, 0, 0, 0)
+        self.content_layout.setSpacing(6)
+        self.content_layout.addWidget(self.source_stack, 1)
+        self._layout.addWidget(content, 1)
         self._layout.addLayout(controls_layout)
 
     def bind_window(self, window) -> None:

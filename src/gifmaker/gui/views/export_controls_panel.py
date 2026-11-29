@@ -1,4 +1,4 @@
-"""Export controls row and settings widgets."""
+"""Vertical export inspector shared by the sidebar and compact drawer."""
 
 from __future__ import annotations
 
@@ -24,164 +24,115 @@ from gifmaker.services.output_formats import get_output_format
 
 
 class ExportControlsPanel(QWidget):
-    """Compact export controls for render timing and target settings."""
-
-    COMPACT_WIDTH_THRESHOLD = 1100
+    """Export controls for render timing and target settings."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setMinimumWidth(0)
+        self.setMinimumWidth(260)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        self._compact_mode = False
-
-        self.primary_layout = QHBoxLayout()
-        self.primary_layout.setContentsMargins(0, 0, 0, 0)
-        self.primary_layout.setSpacing(12)
-        self.primary_layout.setAlignment(Qt.AlignVCenter)
-
-        self.secondary_layout = QHBoxLayout()
-        self.secondary_layout.setContentsMargins(0, 0, 0, 0)
-        self.secondary_layout.setSpacing(12)
-        self.secondary_layout.setAlignment(Qt.AlignVCenter)
-
         self.root_layout = QVBoxLayout(self)
-        self.root_layout.setContentsMargins(0, 0, 0, 0)
-        self.root_layout.setSpacing(10)
-
+        self.root_layout.setContentsMargins(8, 8, 8, 8)
+        self.root_layout.setSpacing(12)
         controls = ExportControlWidgets()
         for group in controls.groups:
             for name, widget in vars(group).items():
                 setattr(self, name, widget)
 
-        self.primary_row = QWidget(self)
-        self.primary_row.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        self.primary_row.setLayout(self.primary_layout)
-        self.button_row = QWidget(self)
-        self.button_row.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        self.button_row.setLayout(self.secondary_layout)
+        self._rows = []
 
-        self.primary_layout.addWidget(self.gif_preview_play_pause_button)
-        self.primary_layout.addWidget(QLabel("Output speed"))
-        self.primary_layout.addWidget(self.output_speed_slider)
-        self.primary_layout.addWidget(self.output_speed_value_label)
-        fps_label = QLabel("FPS")
-        self.primary_layout.addWidget(fps_label)
-        self.primary_layout.addWidget(self.output_fps_combo)
-        self.primary_layout.addSpacing(8)
-        self.primary_layout.addWidget(QLabel("Format"))
-        self.primary_layout.addWidget(self.export_format_combo)
-        self.primary_layout.addStretch(1)
+        def row(*widgets):
+            container = QWidget()
+            layout = QHBoxLayout(container)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(6)
+            for widget in widgets:
+                layout.addWidget(widget)
+            layout.addStretch()
+            self.root_layout.addWidget(container)
+            self._rows.append((container, widgets))
+            return layout
 
-        size_label = QLabel("Size")
-        size_separator = QLabel("×")
-        sharpness_label = QLabel("Sharpness")
-        self.format_control_groups = {
-            "fps": (fps_label, self.output_fps_combo),
-            "size": (size_label, self.export_width_input, size_separator,
-                     self.export_height_input, self.aspect_ratio_lock, self.original_size_button),
-            "quality": (self.quality_label, self.quality_preset_combo),
-            "sharpness": (sharpness_label, self.sharpness_combo),
-            "crop": (self.apply_crop_button, self.reset_crop_button),
-        }
-        self.audio_volume = QSpinBox()
-        self.audio_volume.setRange(0, 200)
-        self.audio_volume.setValue(100)
-        self.audio_volume.setSuffix("%")
-        self.audio_volume.setToolTip("Audio gain. Values above 100% may clip loud recordings.")
-        self.audio_fade = QCheckBox("Fade edges")
-        self.audio_fade.setToolTip("Short fade in and out to soften abrupt cuts")
-        volume_label = QLabel("Volume")
-        self.format_control_groups["audio"] = (volume_label, self.audio_volume, self.audio_fade)
-        self.secondary_layout.addWidget(volume_label)
-        self.secondary_layout.addWidget(self.audio_volume)
-        self.secondary_layout.addWidget(self.audio_fade)
-        self.secondary_layout.addWidget(size_label)
-        self.secondary_layout.addWidget(self.export_width_input)
-        self.secondary_layout.addWidget(size_separator)
-        self.secondary_layout.addWidget(self.export_height_input)
-        self.secondary_layout.addWidget(self.aspect_ratio_lock)
-        self.secondary_layout.addWidget(self.original_size_button)
-        self.secondary_layout.addWidget(self.quality_label)
-        self.secondary_layout.addWidget(self.quality_preset_combo)
-        self.secondary_layout.addWidget(sharpness_label)
-        self.secondary_layout.addWidget(self.sharpness_combo)
-        self.secondary_layout.addStretch(1)
-        self.secondary_layout.addWidget(self.generate_preview_button)
-        self.secondary_layout.addWidget(self.apply_crop_button)
-        self.secondary_layout.addWidget(self.reset_crop_button)
+        def heading(text):
+            label = QLabel(text)
+            font = label.font()
+            font.setBold(True)
+            label.setFont(font)
+            self.root_layout.addWidget(label)
+            return label
 
-        preset_row = QHBoxLayout()
-        preset_row.addWidget(QLabel("Discord preset"))
+        heading("Export settings")
         self.discord_preset_combo = QComboBox()
         self.discord_preset_combo.addItem("Custom", "")
         for preset in PRESETS.values():
             self.discord_preset_combo.addItem(preset.label, preset.key)
+        self.discord_preset_combo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.root_layout.addWidget(QLabel("Discord preset"))
+        self.root_layout.addWidget(self.discord_preset_combo)
         self.discord_apply_button = QPushButton("Apply preset")
-        self.discord_apply_button.setToolTip("Reapply defaults. Square presets centre-crop the current source region; trim and speed are preserved.")
-        preset_row.addWidget(self.discord_preset_combo)
-        preset_row.addWidget(self.discord_apply_button)
-        preset_row.addStretch(1)
+        self.discord_apply_button.setToolTip(
+            "Reapply defaults. Square presets centre-crop the current source region; trim and speed are preserved."
+        )
+        self.root_layout.addWidget(self.discord_apply_button)
         self.discord_feedback = QLabel("Custom settings · no Discord target validation")
         self.discord_feedback.setWordWrap(True)
         self.discord_feedback.setMinimumWidth(0)
-        self.root_layout.addLayout(preset_row)
         self.root_layout.addWidget(self.discord_feedback)
-        self.root_layout.addWidget(self.primary_row)
-        self.root_layout.addWidget(self.button_row)
-        self.overflow_row = QWidget(self)
-        self.overflow_layout = QHBoxLayout(self.overflow_row)
-        self.overflow_layout.setContentsMargins(0, 0, 0, 0)
-        self.overflow_layout.setSpacing(12)
-        self.overflow_layout.addStretch(1)
-        self.root_layout.addWidget(self.overflow_row)
-        self._overflow_widgets = (self.quality_label, self.quality_preset_combo,
-                                  sharpness_label, self.sharpness_combo,
-                                  self.generate_preview_button, self.apply_crop_button,
-                                  self.reset_crop_button)
-        self._compact_mode = False
-        self._apply_layout_mode()
+        row(QLabel("Format"), self.export_format_combo)
+        heading("Timing")
+        self.root_layout.addWidget(QLabel("Output speed"))
+        self.output_speed_slider.setMinimumWidth(60)
+        self.output_speed_slider.setMaximumWidth(16777215)
+        row(self.output_speed_slider, self.output_speed_value_label)
+        fps_label = QLabel("FPS")
+        row(fps_label, self.output_fps_combo)
+        self.image_heading = heading("Image")
+        size_label = QLabel("Size")
+        self.root_layout.addWidget(size_label)
+        size_separator = QLabel("×")
+        row(self.export_width_input, size_separator, self.export_height_input)
+        row(self.aspect_ratio_lock, self.original_size_button)
+        row(self.quality_label, self.quality_preset_combo)
+        sharpness_label = QLabel("Sharpness")
+        row(sharpness_label, self.sharpness_combo)
+        row(self.apply_crop_button, self.reset_crop_button)
+        self.audio_volume = QSpinBox()
+        self.audio_volume.setRange(0, 200)
+        self.audio_volume.setValue(100)
+        self.audio_volume.setSuffix("%")
+        self.audio_volume.setToolTip(
+            "Audio gain. Values above 100% may clip loud recordings."
+        )
+        self.audio_fade = QCheckBox("Fade edges")
+        volume_label = QLabel("Volume")
+        row(volume_label, self.audio_volume)
+        self.root_layout.addWidget(self.audio_fade)
+        self.format_control_groups = {
+            "fps": (fps_label, self.output_fps_combo),
+            "size": (
+                size_label,
+                self.export_width_input,
+                size_separator,
+                self.export_height_input,
+                self.aspect_ratio_lock,
+                self.original_size_button,
+            ),
+            "quality": (self.quality_label, self.quality_preset_combo),
+            "sharpness": (sharpness_label, self.sharpness_combo),
+            "crop": (self.apply_crop_button, self.reset_crop_button),
+            "audio": (volume_label, self.audio_volume, self.audio_fade),
+        }
+        # These actions are composed into the main toolbar by MainWindow.
+        self.root_layout.addStretch(1)
         self.set_output_format(self.export_format_combo.currentText())
-
-    def resize(self, *args, **kwargs):
-        result = super().resize(*args, **kwargs)
-        self._apply_layout_mode(
-            self.parentWidget().width() if self.parentWidget() else self.width()
-        )
-        return result
-
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        self._apply_layout_mode(
-            self.parentWidget().width() if self.parentWidget() else self.width()
-        )
-
-    def _apply_layout_mode(self, width: int | None = None) -> None:
-        target_width = self.width() if width is None else width
-        if (
-            width is None
-            and self.parentWidget() is not None
-            and self.parentWidget().width() > 0
-        ):
-            target_width = self.parentWidget().width()
-
-        compact = target_width < self.COMPACT_WIDTH_THRESHOLD
-        if compact != self._compact_mode:
-            destination = self.overflow_layout if compact else self.secondary_layout
-            for index, widget in enumerate(self._overflow_widgets):
-                if compact:
-                    destination.insertWidget(index, widget)
-                else:
-                    destination.addWidget(widget)
-            self._compact_mode = compact
-            self.set_output_format(self.export_format_combo.currentText())
-        self.overflow_row.setVisible(compact)
-        self.button_row.setVisible(True)
-        self.root_layout.invalidate()
 
     def bind_window(self, window) -> None:
         """Wire this panel to the main-window controller."""
-        self.discord_preset_combo.currentIndexChanged.connect(window.render_controller.discord.apply)
-        self.discord_apply_button.clicked.connect(window.render_controller.discord.apply)
+        self.discord_preset_combo.currentIndexChanged.connect(
+            window.render_controller.discord.apply
+        )
+        self.discord_apply_button.clicked.connect(
+            window.render_controller.discord.apply
+        )
         self.audio_volume.valueChanged.connect(window.on_render_setting_changed)
         self.audio_fade.toggled.connect(window.on_render_setting_changed)
         self.output_speed_slider.valueChanged.connect(window.on_output_speed_changed)
@@ -208,7 +159,9 @@ class ExportControlsPanel(QWidget):
             window.set_gif_preview_playing
         )
 
-    def set_preview_playing(self, playing: bool, *, enabled: bool | None = None) -> None:
+    def set_preview_playing(
+        self, playing: bool, *, enabled: bool | None = None
+    ) -> None:
         """Synchronise the compact preview control with the player lifecycle."""
         button = self.gif_preview_play_pause_button
         button.setChecked(playing)
@@ -240,6 +193,9 @@ class ExportControlsPanel(QWidget):
         for name, widgets in self.format_control_groups.items():
             for widget in widgets:
                 widget.setVisible(name in groups)
+        self.image_heading.setVisible("size" in groups)
+        for container, widgets in self._rows:
+            container.setVisible(any(not widget.isHidden() for widget in widgets))
 
     def control_values(self) -> OutputControlValues:
         """Capture control values without exposing widgets to render resolution."""
