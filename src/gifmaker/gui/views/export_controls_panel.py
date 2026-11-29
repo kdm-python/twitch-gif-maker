@@ -6,8 +6,10 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QSizePolicy,
     QSpinBox,
     QStyle,
@@ -16,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from gifmaker.gui.views.export_control_widgets import ExportControlWidgets
+from gifmaker.models.discord_presets import PRESETS
 from gifmaker.models.render_settings import OutputControlValues
 from gifmaker.services.output_formats import get_output_format
 
@@ -23,7 +26,7 @@ from gifmaker.services.output_formats import get_output_format
 class ExportControlsPanel(QWidget):
     """Compact export controls for render timing and target settings."""
 
-    COMPACT_WIDTH_THRESHOLD = 900
+    COMPACT_WIDTH_THRESHOLD = 1100
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -107,8 +110,34 @@ class ExportControlsPanel(QWidget):
         self.secondary_layout.addWidget(self.apply_crop_button)
         self.secondary_layout.addWidget(self.reset_crop_button)
 
+        preset_row = QHBoxLayout()
+        preset_row.addWidget(QLabel("Discord preset"))
+        self.discord_preset_combo = QComboBox()
+        self.discord_preset_combo.addItem("Custom", "")
+        for preset in PRESETS.values():
+            self.discord_preset_combo.addItem(preset.label, preset.key)
+        self.discord_apply_button = QPushButton("Apply preset")
+        self.discord_apply_button.setToolTip("Reapply defaults. Square presets centre-crop the current source region; trim and speed are preserved.")
+        preset_row.addWidget(self.discord_preset_combo)
+        preset_row.addWidget(self.discord_apply_button)
+        preset_row.addStretch(1)
+        self.discord_feedback = QLabel("Custom settings · no Discord target validation")
+        self.discord_feedback.setWordWrap(True)
+        self.discord_feedback.setMinimumWidth(0)
+        self.root_layout.addLayout(preset_row)
+        self.root_layout.addWidget(self.discord_feedback)
         self.root_layout.addWidget(self.primary_row)
         self.root_layout.addWidget(self.button_row)
+        self.overflow_row = QWidget(self)
+        self.overflow_layout = QHBoxLayout(self.overflow_row)
+        self.overflow_layout.setContentsMargins(0, 0, 0, 0)
+        self.overflow_layout.setSpacing(12)
+        self.overflow_layout.addStretch(1)
+        self.root_layout.addWidget(self.overflow_row)
+        self._overflow_widgets = (self.quality_label, self.quality_preset_combo,
+                                  sharpness_label, self.sharpness_combo,
+                                  self.generate_preview_button, self.apply_crop_button,
+                                  self.reset_crop_button)
         self._compact_mode = False
         self._apply_layout_mode()
         self.set_output_format(self.export_format_combo.currentText())
@@ -136,12 +165,23 @@ class ExportControlsPanel(QWidget):
             target_width = self.parentWidget().width()
 
         compact = target_width < self.COMPACT_WIDTH_THRESHOLD
-        self._compact_mode = compact
+        if compact != self._compact_mode:
+            destination = self.overflow_layout if compact else self.secondary_layout
+            for index, widget in enumerate(self._overflow_widgets):
+                if compact:
+                    destination.insertWidget(index, widget)
+                else:
+                    destination.addWidget(widget)
+            self._compact_mode = compact
+            self.set_output_format(self.export_format_combo.currentText())
+        self.overflow_row.setVisible(compact)
         self.button_row.setVisible(True)
         self.root_layout.invalidate()
 
     def bind_window(self, window) -> None:
         """Wire this panel to the main-window controller."""
+        self.discord_preset_combo.currentIndexChanged.connect(window.render_controller.discord.apply)
+        self.discord_apply_button.clicked.connect(window.render_controller.discord.apply)
         self.audio_volume.valueChanged.connect(window.on_render_setting_changed)
         self.audio_fade.toggled.connect(window.on_render_setting_changed)
         self.output_speed_slider.valueChanged.connect(window.on_output_speed_changed)

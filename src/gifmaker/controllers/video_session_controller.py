@@ -228,6 +228,7 @@ class VideoSessionController:
             return
         window.render_controller.clear_preview_state(remove_temp_file=True)
         window.subtitle_controller.reset()
+        window.export_controls_panel.discord_preset_combo.setCurrentIndex(0)
         self._release_animation()
         window.media_player.stop()
         self._clear_pending_preview_state()
@@ -266,12 +267,11 @@ class VideoSessionController:
     def _set_animation_format(self, active: bool) -> None:
         window = self.window
         combo = window.export_format_combo
-        gif_index = combo.findText("GIF")
         if active:
             if self._previous_format is None:
                 self._previous_format = combo.currentText()
             combo.setCurrentText("WebP")
-        for index in (gif_index, combo.findText("MP3")):
+        for index in (combo.findText("MP3"),):
             item = combo.model().item(index)
             if item is not None:
                 item.setEnabled(not active)
@@ -341,6 +341,7 @@ class VideoSessionController:
         self.reset_clip_selection()
         window.render_controller.clear_preview_state(remove_temp_file=True)
         window.subtitle_controller.reset()
+        window.export_controls_panel.discord_preset_combo.setCurrentIndex(0)
         window._current_video_info = window._pending_video_info
         window._current_crop = None
         window.gif_preview_label.clear_crop()

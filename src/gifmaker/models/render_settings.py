@@ -165,6 +165,7 @@ class RenderSpec:
     output_format: str
     settings: RenderSettings
     subtitles: SubtitleDocument = field(default_factory=SubtitleDocument)
+    discord_preset: str = ""
 
 
 def parse_time_input(value: str) -> float:

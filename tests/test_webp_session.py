@@ -33,7 +33,8 @@ def test_animation_loading_selection_and_return_to_video():
     assert window.current_video_path == str(FIXTURE.resolve())
     assert (window.clip_start_time, window.clip_end_time) == (0, 0.75)
     assert window.export_format_combo.currentText() == "WebP"
-    assert not window.export_format_combo.model().item(window.export_format_combo.findText("GIF")).isEnabled()
+    assert window.export_format_combo.model().item(window.export_format_combo.findText("GIF")).isEnabled()
+    assert not window.export_format_combo.model().item(window.export_format_combo.findText("MP3")).isEnabled()
     assert window.generate_preview_button.isEnabled()
     controller._rightArrowPressed()
     assert controller._animation_player.position_ms == 100

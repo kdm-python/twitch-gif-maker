@@ -492,13 +492,13 @@ class MainWindow(QMainWindow):
         """Keep initial and maximum window bounds inside the active display."""
         screen = self.screen() or QGuiApplication.primaryScreen()
         if screen is None:
-            self.resize(1050, 760)
-            self.setMinimumSize(760, 540)
+            self.resize(1050, 800)
+            self.setMinimumSize(760, 660)
             return
         available = screen.availableGeometry()
-        self.setMinimumSize(760, 540)
+        self.setMinimumSize(760, 660)
         self.setMaximumSize(available.width(), available.height())
-        self.resize(min(1050, available.width()), min(760, available.height()))
+        self.resize(min(1050, available.width()), min(800, available.height()))
 
     # Shortcut adapters retain the existing ShortcutManager API.
     def _shortcut_left(self) -> None:

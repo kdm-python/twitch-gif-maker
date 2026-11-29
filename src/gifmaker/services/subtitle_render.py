@@ -43,13 +43,13 @@ def prepare_job(spec):
         raise
 
 
-def encode_sequence(sequence, output, fps, count, quality="balanced", *, lossless=False):
+def encode_sequence(sequence, output, fps, count, quality="balanced", *, lossless=False, preserve_alpha=False):
     command = [_ffmpeg_exe(), "-v", "error", "-y", "-framerate", str(fps),
                "-i", str(sequence / "frame-%08d.png"), "-frames:v", str(count)]
     if output.suffix == ".gif":
         image = QImage(str(sequence / "frame-00000000.png"))
         command += ["-filter_complex", _build_gif_filter_complex(fps, image.width(), image.height(),
-                                                                None, 1., quality, "off")]
+                                                                None, 1., quality, "off", preserve_alpha=preserve_alpha)]
     else:
         preset = QUALITY_PRESETS[quality]
         command += ["-c:v", "libwebp_anim", "-quality", str(preset["webp_quality"]),
@@ -61,7 +61,7 @@ def encode_sequence(sequence, output, fps, count, quality="balanced", *, lossles
         ensure_animated(output, round(count * 1000 / fps))
 
 
-def compose_sequence(directory, frames, *, fps, start_ms, speed, subtitles, quality, output_format="WebP"):
+def compose_sequence(directory, frames, *, fps, start_ms, speed, subtitles, quality, output_format="WebP", preserve_alpha=False):
     """Draw only on transformed full-resolution frames, then encode once."""
     if not frames:
         raise ValueError("Renderer produced no frames")
@@ -83,7 +83,7 @@ def compose_sequence(directory, frames, *, fps, start_ms, speed, subtitles, qual
         if not image.save(str(painted / f"frame-{index:08d}.png")):
             raise OSError("Could not save captioned frame")
     suffix = ".webp" if output_format == "WebP" else ".gif"
-    encode_sequence(painted, directory / f"result{suffix}", fps, len(frames), quality)
+    encode_sequence(painted, directory / f"result{suffix}", fps, len(frames), quality, preserve_alpha=preserve_alpha)
 
 
 def render(manifest):

@@ -12,6 +12,7 @@ from loguru import logger
 from PySide6.QtCore import QProcess, Qt, QTimer
 from PySide6.QtWidgets import QFileDialog
 
+from gifmaker.controllers.discord_preset_controller import DiscordPresetController
 from gifmaker.models.render_estimate import calculate_render_estimate, format_file_size
 from gifmaker.models.render_settings import (
     AudioSettings,
@@ -44,6 +45,7 @@ class RenderController:
     def __init__(self, window) -> None:
         self.window = window
         self.render_service = RenderService()
+        self.discord = DiscordPresetController(window)
         self._preview_job: _RenderProcessJob | None = None
         self.preview_locked = False
         self._preview_suspended = False
@@ -81,6 +83,7 @@ class RenderController:
             source_path=window.current_video_path,
             output_format=output_format or window.export_format_combo.currentText(),
             settings=self._resolve_render_settings(output_format=output_format),
+            discord_preset=window.export_controls_panel.discord_preset_combo.currentData() or "",
             subtitles=(window.subtitle_controller.render_document()
                        if (output_format or window.export_format_combo.currentText()) != "MP3"
                        else SubtitleDocument()),
@@ -251,6 +254,7 @@ class RenderController:
     def update_output_summary(self, *_args) -> None:
         """Show current output facts and a measured or approximate file size."""
         window = self.window
+        self.discord.update()
         if window.clip_start_time is None or window.clip_end_time is None:
             window.output_summary_label.setText("Output: Select a clip range")
             window.output_summary_label.setToolTip("")
@@ -297,6 +301,11 @@ class RenderController:
         if window.current_video_path is None:
             window.export_status_label.setText("Status: Load a video first.")
             return
+        try:
+            self.discord.validate_export(self._resolve_render_spec())
+        except ValueError as exc:
+            window.export_status_label.setText(f"Status: {exc}")
+            return
         fmt = window.export_format_combo.currentText()
         suffix = get_output_format(fmt).suffix
         source = Path(window.current_video_path)
@@ -339,7 +348,8 @@ class RenderController:
         window.export_status_label.setText("Status: Exporting preview...")
         try:
             self._check_destination(destination, window._last_preview_spec)
-            if window.video_session_controller._animation_source is not None:
+            self.discord.validate_export(window._last_preview_spec, window._preview_temp_file)
+            if window.video_session_controller._animation_source is not None or window._last_preview_spec.discord_preset:
                 self._atomic_copy(window._preview_temp_file, destination)
             else:
                 shutil.copyfile(window._preview_temp_file, destination)
@@ -358,12 +368,18 @@ class RenderController:
         workspace = None
         try:
             self._check_destination(destination, spec)
+            self.discord.validate_export(spec)
             source = window.video_session_controller._animation_source
             if source is not None:
                 workspace, command = prepare_job(source, spec)
             else:
                 workspace, command = self.render_service.prepare_job(spec, destination)
+            if spec.discord_preset and workspace is None:
+                workspace = tempfile.TemporaryDirectory(prefix="gifmaker-discord-export-")
+                command[-1] = str(Path(workspace.name) / f"result{destination.suffix.lower()}")
         except Exception as exc:  # noqa: BLE001 - report preparation failures without closing the application
+            if workspace is not None:
+                workspace.cleanup()
             logger.error("Export preparation failed: {}", exc)
             window.export_status_label.setText(f"Status: Export failed: {exc}")
             return
@@ -551,6 +567,7 @@ class RenderController:
         if exit_code == 0 and job.workspace is not None:
             try:
                 self._check_destination(job.destination, job.spec)
+                self.discord.validate_export(job.spec, Path(job.workspace.name) / f"result{job.destination.suffix.lower()}")
                 self._atomic_copy(Path(job.workspace.name) / f"result{job.destination.suffix.lower()}", job.destination)
             except (OSError, ValueError) as exc:
                 logger.error("Export finalization failed: {}", exc)

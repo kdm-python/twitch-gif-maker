@@ -298,6 +298,7 @@ def _build_gif_filter_complex(
     playback_speed: float,
     quality_preset: str,
     sharpness_preset: str,
+    *, preserve_alpha: bool = False,
 ) -> str:
     """Build a palette-generation graph for high-quality animated GIF output."""
     preset = QUALITY_PRESETS[quality_preset]
@@ -308,10 +309,12 @@ def _build_gif_filter_complex(
     # areas, especially after cropping. Build a fresh opaque palette for each
     # frame so each frame gets the full colour budget. The source and palette
     # must be in the same RGB colour space before they split.
+    pixel_format = "rgba" if preserve_alpha else "rgb24"
+    reserve = int(preserve_alpha)
     return (
-        f"[0:v]{video_filters},format=rgb24,split[gif][palette_source];"
+        f"[0:v]{video_filters},format={pixel_format},split[gif][palette_source];"
         f"[palette_source]palettegen=max_colors={preset['gif_colors']}:"
-        "stats_mode=single:reserve_transparent=0[palette];"
+        f"stats_mode=single:reserve_transparent={reserve}[palette];"
         f"[gif][palette]paletteuse=dither={preset['gif_dither']}:new=1"
     )
 

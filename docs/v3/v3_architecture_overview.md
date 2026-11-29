@@ -1,6 +1,6 @@
 # Version 3 architecture overview
 
-Version 3 is a desktop clip editor built with Python and PySide6. It accepts MP4 video and animated WebP sources. MP4 sources can produce GIF or WebP. Animated WebP sources are decoded into editable frames and produce WebP output.
+Version 3 is a desktop clip editor built with Python and PySide6. It accepts MP4 video and animated WebP sources. MP4 sources can produce GIF or WebP. Animated WebP sources are decoded into editable frames and produce WebP or GIF output. MP4 also supports MP3 audio extraction.
 
 The project is organised around a clear split between source handling, user-interface state, immutable render recipes, and rendering. That split exists so a new format can add its own source loader, playback implementation or renderer without requiring a rewrite of the existing MP4, GIF and WebP behaviour.
 
@@ -68,7 +68,7 @@ the final source boundary is a valid end marker
 
 This makes a one-frame selection possible and makes the last frame's display duration selectable. Frame stepping moves through the actual source frames rather than by an approximation derived from FPS.
 
-When a WebP source is active, the output selector chooses WebP and disables GIF. When the user returns to an MP4 source, the previous format choice is restored.
+When a WebP source is active, the output selector chooses WebP and disables MP3. GIF remains available through the prepared-frame worker. When the user returns to an MP4 source, the previous format choice is restored.
 
 ## Rendering paths
 
@@ -220,3 +220,33 @@ The main remaining operational concern is resource policy. Decoding WebP creates
 Useful areas for further research include animated WebP frame composition and disposal, libwebp `WebPAnimDecoder`, FFmpeg image-sequence demuxing, FFmpeg `libwebp_anim`, WebP muxing with `webpmux`, constant-frame-rate resampling, Qt `QMediaPlayer`, Qt `QProcess`, and atomic file replacement.
 
 The relevant external tools are FFmpeg and FFprobe, libwebpdemux, and `webpmux` for identical-frame duration preservation. Tests cover timing fixtures, alpha, partial-frame disposal, cancellation, stale previews, source changes during a render, source protection, real `luddy.webp` rendering when present, and MP4 regressions.
+
+## Discord export targets
+
+`models.discord_presets` defines chat, animated emoji, animated sticker and
+Soundboard requirements. `DiscordPresetController` applies defaults through
+blocked widget signals, then triggers one render revision. It preserves trim and
+speed; square defaults centre-crop the current source region. A successful source
+replacement resets the target. Manual changes retain the target so conflicts are
+visible rather than silently removing validation.
+
+`RenderSpec.discord_preset` captures the selected target for preview equality and
+in-flight export validation. Settings checks cover format, square dimensions and
+speed-adjusted duration. Matching previews are checked using actual encoded byte
+count and frame delays, or ffprobe duration for MP3. The controller caches preview
+validation by recipe, file path, modification time and size. Unrendered estimates
+never claim compatibility. MP3 padding and GIF timing quantisation can push an
+otherwise five-second selection above the target; feedback requests a shorter
+selection instead of silently truncating it.
+
+Preset exports use a render workspace even for direct FFmpeg commands. The
+completed artifact is validated before atomic destination replacement. Cached
+preview saves validate the artifact too. The captured target governs completion
+even if the user switches presets or sources while an export runs. Custom exports
+retain the existing behavior. Presets do not perform automatic iterative size
+optimisation or upload to Discord.
+
+The WebP worker now also prepares lossless transformed frames for GIF encoding,
+with or without captions. Its GIF palette reserves a transparency entry and
+retains fully transparent areas; GIF cannot represent WebP's partial alpha.
+Uncaptioned MP4 GIF encoding retains its established opaque palette path.

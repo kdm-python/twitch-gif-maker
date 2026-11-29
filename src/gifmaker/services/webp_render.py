@@ -26,8 +26,8 @@ class RenderCancelled(Exception):
 
 def prepare_job(source: LoadedSource, spec: RenderSpec):
     """Snapshot frame references so an export survives a source change."""
-    if source.closed or not source.frames or spec.output_format != "WebP":
-        raise ValueError("A loaded animation and WebP output are required")
+    if source.closed or not source.frames or spec.output_format not in {"WebP", "GIF"}:
+        raise ValueError("A loaded animation and WebP or GIF output are required")
     work = tempfile.TemporaryDirectory(prefix="gifmaker-webp-render-")
     try:
         directory = Path(work.name)
@@ -38,6 +38,7 @@ def prepare_job(source: LoadedSource, spec: RenderSpec):
             frames.append([str(target), frame.start_ms, frame.duration_ms])
         settings = spec.settings
         manifest = {
+            "output_format": spec.output_format,
             "frames": frames,
             "start_ms": round(settings.start_seconds * 1000),
             "end_ms": round(settings.end_seconds * 1000),
@@ -93,8 +94,8 @@ def render(manifest_path: Path) -> None:
         (sequence / f"frame-{index:08d}.png").symlink_to(frames[frame_index][0])
     output = manifest_path.parent / "result.webp"
     filters = _build_vf_filters(fps, job["width"], job["height"], job["crop"], 1.0, job["sharpness"])
-    if job.get("subtitles", {}).get("captions"):
-        from gifmaker.services.subtitle_render import compose_sequence
+    if job.get("subtitles", {}).get("captions") or job.get("output_format") == "GIF":
+        from gifmaker.services.subtitle_render import compose_sequence, encode_sequence
 
         visual = manifest_path.parent / "visual"
         visual.mkdir()
@@ -102,8 +103,13 @@ def render(manifest_path: Path) -> None:
                      "-i", str(sequence / "frame-%08d.png"), "-frames:v", str(count),
                      "-vf", filters, "-fps_mode", "passthrough", "-start_number", "0",
                      str(visual / "frame-%08d.png")])
+        if not job.get("subtitles", {}).get("captions"):
+            encode_sequence(visual, manifest_path.parent / "result.gif", fps, count,
+                            job["quality"], preserve_alpha=True)
+            return
         compose_sequence(manifest_path.parent, sorted(visual.glob("frame-*.png")), fps=fps,
-                         start_ms=start, speed=float(speed), subtitles=job["subtitles"], quality=job["quality"])
+                         start_ms=start, speed=float(speed), subtitles=job["subtitles"], quality=job["quality"],
+                         output_format=job.get("output_format", "WebP"), preserve_alpha=True)
         return
     quality = QUALITY_PRESETS[job["quality"]]
     command = [_ffmpeg_exe(), "-v", "error", "-y", "-framerate", str(fps),
