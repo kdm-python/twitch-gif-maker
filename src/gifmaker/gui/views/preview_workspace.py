@@ -22,6 +22,7 @@ class PreviewWorkspace(QWidget):
         super().__init__(parent)
         self.compact = None
         self.active_panel = None
+        self._view_mode = None
         self._wide_sizes = [290, 720, 310]
         self._visible = {"source": True, "settings": True}
         self.buttons = {}
@@ -82,6 +83,8 @@ class PreviewWorkspace(QWidget):
         self._apply_mode()
 
     def toggle_panel(self, name):
+        self._view_mode = None
+        self.output.show()
         if self.compact:
             if self.active_panel == name:
                 self.close_drawer()
@@ -106,7 +109,39 @@ class PreviewWorkspace(QWidget):
             panel.setVisible(self._visible[name])
             self.buttons[name].setChecked(self._visible[name])
 
-    def close_drawer(self):
+    def set_view_mode(self, mode):
+        """Give the source, an equal split, or the output the workspace."""
+        self._view_mode = mode
+        self._apply_view_mode()
+
+    def _apply_view_mode(self):
+        mode = self._view_mode
+        if mode is None:
+            return
+        if self.compact:
+            if mode == "preview":
+                self.close_drawer(preserve_view=True)
+            elif self.active_panel != "source":
+                self.toggle_panel("source")
+                self._view_mode = mode
+        else:
+            self.panels["source"].setVisible(mode != "preview")
+            self.panels["settings"].hide()
+            self.buttons["source"].setChecked(mode != "preview")
+            self.buttons["settings"].setChecked(False)
+        self.output.setVisible(mode != "source")
+        if mode == "split":
+            available = self.splitter.width() - self.splitter.handleWidth()
+            half = available // 2
+            if self.compact:
+                self.splitter.setSizes([half, available - half])
+            else:
+                self.splitter.setSizes([half, available - half, 0])
+
+    def close_drawer(self, *, preserve_view=False):
+        if not preserve_view:
+            self._view_mode = None
+            self.output.show()
         if self.active_panel:
             panel = self.panels[self.active_panel]
             panel.hide()
@@ -136,14 +171,14 @@ class PreviewWorkspace(QWidget):
         if compact == self.compact:
             return
         if compact:
-            if self.compact is False:
+            if self.compact is False and self._view_mode is None:
                 self._wide_sizes = self.splitter.sizes()
             for name, panel in self.panels.items():
                 panel.hide()
                 panel.setParent(self)
                 self.buttons[name].setChecked(False)
         else:
-            self.close_drawer()
+            self.close_drawer(preserve_view=True)
             self.splitter.insertWidget(0, self.panels["source"])
             self.splitter.addWidget(self.panels["settings"])
             for name, panel in self.panels.items():
@@ -151,8 +186,10 @@ class PreviewWorkspace(QWidget):
                 self.buttons[name].setChecked(self._visible[name])
             self.splitter.setSizes(self._wide_sizes)
         self.compact = compact
+        self._apply_view_mode()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._apply_mode()
-        self._size_compact_columns()
+        # QSplitter preserves the chosen widths. Layout/status updates can also
+        # resize this widget; reapplying defaults here would undo the user's split.

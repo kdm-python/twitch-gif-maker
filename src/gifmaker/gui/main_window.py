@@ -491,15 +491,16 @@ class MainWindow(QMainWindow):
         self.preview_controller.on_preview_frame_changed(frame)
 
     def _fit_to_available_screen(self) -> None:
-        """Keep initial and maximum window bounds inside the active display."""
+        """Start with all panels visible when the display has room."""
+        initial_width = PreviewWorkspace.WIDE_WIDTH + 64
         screen = self.screen() or QGuiApplication.primaryScreen()
         if screen is None:
-            self.resize(1050, 800)
+            self.resize(initial_width, 800)
             self.setMinimumSize(640, 500)
             return
         available = screen.availableGeometry()
         self.setMinimumSize(640, 500)
-        self.resize(min(1050, available.width()), min(800, available.height()))
+        self.resize(min(initial_width, available.width()), min(800, available.height()))
 
     # Shortcut adapters retain the existing ShortcutManager API.
     def _shortcut_left(self) -> None:

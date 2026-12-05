@@ -33,6 +33,9 @@ Keyboard mappings:
 - Workspace
     - i: Show or hide the source panel
     - o: Show or hide the settings panel
+    - Shift+H: Give the source the full workspace
+    - Shift+J: Split source and output equally
+    - Shift+K: Give the output preview the full workspace
 
 Live mode: automatically apply changes to the output preview as you adjust settings.
 Static mode: will only apply changes when you explicitly generate the output preview.
@@ -102,6 +105,9 @@ SHORTCUT_HELP: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         (
             ("I", "Show or hide the source panel"),
             ("O", "Show or hide the settings panel"),
+            ("Shift+H", "Source fills the workspace"),
+            ("Shift+J", "Split source and output preview 50/50"),
+            ("Shift+K", "Output preview fills the workspace"),
         ),
     ),
 )
@@ -177,6 +183,16 @@ class ShortcutManager:
             Qt.Key.Key_O,
             lambda: window.workspace.toggle_panel("settings"),
         ).setAutoRepeat(False)
+        for name, key, mode in (
+            ("source_full", Qt.Key.Key_H, "source"),
+            ("equal_split", Qt.Key.Key_J, "split"),
+            ("preview_full", Qt.Key.Key_K, "preview"),
+        ):
+            self._register(
+                name,
+                QKeySequence(Qt.SHIFT | key),
+                lambda selected=mode: window.workspace.set_view_mode(selected),
+            ).setAutoRepeat(False)
 
         self._register(
             "output_speed_down",

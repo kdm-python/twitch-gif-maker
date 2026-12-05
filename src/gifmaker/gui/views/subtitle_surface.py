@@ -11,6 +11,7 @@ from gifmaker.services.subtitle_compositor import caption_path, compose_subtitle
 
 
 class SubtitleSurface(AnimationSurface):
+    captionSelected = Signal(int)
     textEdited = Signal(str)
     positionEdited = Signal(float, float)
     interactionStarted = Signal()
@@ -19,6 +20,7 @@ class SubtitleSurface(AnimationSurface):
         super().__init__(parent)
         self.image = QImage()
         self.document = SubtitleDocument()
+        self.active_caption_index = 0
         self.source_ms = 0.
         self._press = None
         self._dragged = False
@@ -35,13 +37,18 @@ class SubtitleSurface(AnimationSurface):
         self.image = image
         self.refresh()
 
-    def set_document(self, document, source_ms):
+    def set_document(self, document, source_ms, active_caption_index=0):
         self.document, self.source_ms = document, source_ms
+        self.active_caption_index = active_caption_index
         self.refresh()
 
     def refresh(self):
         if not self.image.isNull():
-            super().set_frame(compose_subtitles(self.image, self.document, self.source_ms,
+            visible_document = SubtitleDocument(tuple(
+                caption for index, caption in enumerate(self.document.captions)
+                if caption.text or index == self.active_caption_index
+            ))
+            super().set_frame(compose_subtitles(self.image, visible_document, self.source_ms,
                                                placeholders=True))
 
     def image_rect(self):
@@ -52,10 +59,15 @@ class SubtitleSurface(AnimationSurface):
         rect.moveCenter(QRectF(self.contentsRect()).center())
         return rect
 
-    def caption_rect(self):
+    def caption_rect(self, index=None):
         if self.image.isNull() or not self.document.captions:
             return QRectF()
-        caption = self.document.captions[0]
+        index = self.active_caption_index if index is None else index
+        if not 0 <= index < len(self.document.captions):
+            return QRectF()
+        caption = self.document.captions[index]
+        if not caption.text and index != self.active_caption_index:
+            return QRectF()
         if not caption.visible_at(self.source_ms):
             return QRectF()
         drawn = caption if caption.text else replace(caption, text="Your text here")
@@ -65,12 +77,20 @@ class SubtitleSurface(AnimationSurface):
         return QRectF(canvas.left() + bounds.left() * scale, canvas.top() + bounds.top() * scale,
                       bounds.width() * scale, bounds.height() * scale)
 
+    def _hit_caption(self, position):
+        # Later captions are painted above earlier ones.
+        return next((index for index in reversed(range(len(self.document.captions)))
+                     if self.caption_rect(index).contains(position)), None)
+
     def mousePressEvent(self, event):
         self._finish_editing()
-        if event.button() == Qt.LeftButton and self.caption_rect().contains(event.position()):
+        index = self._hit_caption(event.position())
+        if event.button() == Qt.LeftButton and index is not None:
             self.interactionStarted.emit()
+            self.captionSelected.emit(index)
+            self.active_caption_index = index
             self._press = event.position()
-            self._anchor = self.document.captions[0]
+            self._anchor = self.document.captions[self.active_caption_index]
             self._dragged = False
             event.accept()
         else:
@@ -87,7 +107,7 @@ class SubtitleSurface(AnimationSurface):
                                          max(0., min(1., self._anchor.y + delta.y() / rect.height())))
             event.accept()
         else:
-            self.setCursor(Qt.OpenHandCursor if self.caption_rect().contains(event.position()) else Qt.ArrowCursor)
+            self.setCursor(Qt.OpenHandCursor if self._hit_caption(event.position()) is not None else Qt.ArrowCursor)
             super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
@@ -106,7 +126,7 @@ class SubtitleSurface(AnimationSurface):
         rect.moveLeft(max(0, min(rect.left(), self.width() - rect.width())))
         rect.moveTop(max(0, min(rect.top(), self.height() - rect.height())))
         self.editor.setGeometry(rect)
-        self.editor.setText(self.document.captions[0].text)
+        self.editor.setText(self.document.captions[self.active_caption_index].text)
         self.editor.show()
         self.editor.setFocus()
         self.editor.selectAll()

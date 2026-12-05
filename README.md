@@ -30,6 +30,8 @@ Inside the application, choose **Open Video File** or **Open Twitch Clip**. Thei
 
 The output preview fills the main workspace. On wide windows, drag the dividers to adjust the Source and Settings sidebars, or use their buttons to hide them. Press **I** to toggle Source and **O** to toggle Settings. On narrower windows, those buttons and shortcuts open one panel beside the preview; the preview moves and scales to remain fully visible. **Close** or the same shortcut returns the preview to the full width. Settings scrolls on shorter windows. The source video stays centered and scales to fit without scrolling, with playback and timeline controls pinned at the bottom. The source timeline and file details live in Source, and Discord presets, output timing, image settings, and crop actions live in Settings. Preview playback, the preview lock, Generate Preview, and Export stay visible along the bottom. On smaller windows, **More** contains file opening and subtitles. Hover over truncated status text to read it in full.
 
+The app starts wide enough to show all panels when your display has room. **Shift+H** gives Source the full workspace, **Shift+J** splits Source and Output Preview exactly 50/50, and **Shift+K** gives Output Preview the full workspace. These views hide Settings and keep the app's window and toolbar in place. **I** and **O** continue to toggle the panels. Live preview updates preserve your chosen divider widths.
+
 Select the start and end of a clip, adjust the output settings, and choose **Generate Preview** (or **Shift+G**). The output preview is separate from the source video player and uses the selected WebP or GIF format and its render settings, including WebP quality. After the first preview, changes to the selection and output settings update it automatically. Export reuses an identical current preview; otherwise it renders the current settings.
 
 The padlock at the bottom left controls preview updates; press **L** to toggle it from the keyboard. An open lock means live updates are enabled. A closed, coloured lock means the preview is locked: adjust as many settings or crop selections as you like, and the displayed animation keeps playing with its previous settings. Press **Generate Preview** to apply the current settings once; the lock stays closed. Alternatively, unlock it to apply pending changes and resume live updates. Locking before the first preview lets you work entirely with manual generation. The output summary still reflects the current controls, and Export uses the current settings even if the preview is out of date.
@@ -140,3 +142,28 @@ Discord requirements were checked on 29 November 2026:
 and [chat uploads](https://support.discord.com/hc/en-us/articles/211866427).
 Chat upload limits can vary by account; the preset uses a conservative 10 MB
 budget, and Custom remains available for other limits.
+
+## Multiple subtitle flash-ups
+
+Generate a WebP preview and open **Subtitles (S)**. Enter the first caption and
+set its visibility with the timeline markers as before. Click **Add caption** to
+create another flash-up, then enter its text and set its range. New captions keep
+the selected caption's font, colour, size, position and styling. Their range
+starts after the selected caption where possible and runs to the end of the
+clip; if that caption already ends at the clip boundary, the new range starts at
+the current preview frame. Adjust the markers to choose the desired end.
+
+Use the **Caption** dropdown to revisit any caption. It shows each caption's text
+and output-time range. Selecting one pauses playback, restores its controls and
+markers, and seeks to its range. Clicking a visible caption on the canvas also
+selects it without changing the displayed frame; click to edit or drag to move it.
+When captions overlap, clicking selects the topmost one; use the dropdown to
+select another. Each caption has independent timing, position and styling.
+
+**Delete caption** removes only the selected caption. You can delete all captions
+and add new ones again. Empty captions remain editing placeholders and do not
+appear in exports. Return with **L** or close the editor to apply all captions.
+They are retained when reopening the editor in the current source session, and
+all are included in GIF/WebP preview and export. Caption visibility remains
+start-inclusive and end-exclusive. Selecting a caption outside the current trim
+shows a notice and preserves its original timing until you change its markers.

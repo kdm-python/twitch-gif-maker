@@ -214,8 +214,12 @@ MP3 would use the direct-file path but needs an audio player, audio-only timelin
 
 Future visual tools can follow the subtitle layer: immutable operation data in
 the render recipe, composition after crop and scale, and shared preview/export
-behavior. The existing subtitle editor still exposes one caption; its document
-and compositor support a collection for later expansion.
+behavior. The subtitle editor exposes a caption collection with an active index.
+Its selector, Add caption and Delete caption controls operate on independent
+immutable captions. Selecting restores that caption's range and style without
+rewriting other captions; canvas hit testing selects the topmost visible caption.
+Only the active empty caption gets an editing placeholder. The existing document
+and compositor render every nonempty caption through preview and export.
 
 The main remaining operational concern is resource policy. Decoding WebP creates one full RGBA PNG per source frame, and rendering creates a short-lived workspace. This is acceptable for the intended short clips, but a future release should calculate estimated decoded storage, set a configurable ceiling, and explain rejection before writing an unusually large temporary sequence.
 

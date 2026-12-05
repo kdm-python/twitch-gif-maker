@@ -1,11 +1,11 @@
 import os
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QProcess, QSettings, Qt
-from PySide6.QtGui import QFont, QImage, QKeySequence
+from PySide6.QtCore import QProcess, QRect, QSettings, Qt, QUrl
+from PySide6.QtGui import QFont, QImage, QKeySequence, QResizeEvent
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -54,6 +54,102 @@ def test_main_window_allows_tighter_horizontal_minimum() -> None:
     assert window.minimumHeight() == 500
     window.close()
     app.processEvents()
+
+
+def test_startup_opens_all_panels_when_screen_is_large_enough() -> None:
+    app = QApplication.instance() or QApplication([])
+    screen = Mock()
+    screen.availableGeometry.return_value = QRect(0, 0, 1600, 1000)
+    with patch.object(MainWindow, "screen", return_value=screen):
+        window = MainWindow()
+    window.show()
+    app.processEvents()
+    try:
+        assert window.width() == 1344
+        assert not window.workspace.compact
+        assert window.preview_panel.isVisible()
+        assert window.export_controls_panel.isVisible()
+        assert window.gif_preview_label.isVisible()
+    finally:
+        window.close()
+
+
+def test_workspace_view_shortcuts_in_wide_and_compact_layouts() -> None:
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    window.show()
+    try:
+        for width in (1440, 960):
+            window.resize(width, 800)
+            app.processEvents()
+            for name, key in (("source_full", "Shift+H"),
+                              ("equal_split", "Shift+J"),
+                              ("preview_full", "Shift+K")):
+                shortcut = window.shortcut_manager.shortcuts[name]
+                assert shortcut.key() == QKeySequence(key)
+                assert not shortcut.autoRepeat()
+                shortcut.activated.emit()
+                app.processEvents()
+                assert not window.export_controls_panel.isVisible()
+                assert window.preview_panel.isVisible() == (name != "preview_full")
+                assert window.gif_preview_label.isVisible() == (name != "source_full")
+                if name == "equal_split":
+                    sizes = window.preview_splitter.sizes()
+                    assert abs(sizes[0] - sizes[1]) <= 1
+            window.shortcut_manager.shortcuts["toggle_source_panel"].activated.emit()
+            app.processEvents()
+            assert window.preview_panel.isVisible()
+            assert window.gif_preview_label.isVisible()
+            window.shortcut_manager.shortcuts["toggle_settings_panel"].activated.emit()
+            app.processEvents()
+            assert window.export_controls_panel.isVisible()
+            assert window.gif_preview_label.isVisible()
+    finally:
+        window.close()
+
+
+def test_compact_custom_split_survives_live_update_layout_events() -> None:
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    window.resize(960, 800)
+    window.show()
+    app.processEvents()
+    window.workspace.toggle_panel("source")
+    app.processEvents()
+    window.preview_splitter.setSizes([470, 470])
+    sizes = window.preview_splitter.sizes()
+    try:
+        window.current_video_path = str(Path(__file__).parent / "fixtures/small_floor_landscape.mp4")
+        window.total_frames = 241
+        window.current_video_fps = 24
+        window.seek_slider.setRange(0, 240)
+        window.seek_slider.set_total_frames(241)
+        window.seek_slider.set_selection(0, 240)
+        window._last_preview_spec = window.render_controller._resolve_render_spec()
+        window.preview_controller.load(Path(__file__).parent / "fixtures/luddy.webp")
+        window.preview_controller.pause()
+        for callback, position in ((window._shortcut_start_set, 1500),
+                                   (window._shortcut_end_set, 6000)):
+            with patch.object(window.media_player, "source", return_value=QUrl.fromLocalFile(window.current_video_path)), patch.object(
+                window.media_player, "position", return_value=position
+            ):
+                callback()
+            assert window.render_controller._preview_debounce.isActive()
+            window.render_controller._preview_debounce.stop()
+            app.processEvents()
+            assert window.preview_splitter.sizes() == sizes
+        for text in ("Status: Updating preview...", "Status: Generating preview...",
+                     "Status: Preview ready. Click Export to save."):
+            window.export_status_label.setText(text)
+            # Status/layout updates can deliver a workspace resize event even
+            # while its width is unchanged (for example when height changes).
+            window.workspace.resizeEvent(QResizeEvent(
+                window.workspace.size(), window.workspace.size()
+            ))
+            app.processEvents()
+            assert window.preview_splitter.sizes() == sizes
+    finally:
+        window.close()
 
 
 def test_compact_sidebar_sits_beside_and_resizes_the_complete_preview() -> None:

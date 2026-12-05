@@ -95,6 +95,7 @@ class SubtitleDialog(QDialog):
         self._has_error = False
         self.ready = False
         self.document = document or SubtitleDocument()
+        self.active_caption_index = 0
         self.timing = timing
         self.player = AnimationSourcePlayer(self)
         layout = QVBoxLayout(self)
@@ -174,6 +175,7 @@ class SubtitleDialog(QDialog):
         shortcut.activated.connect(self.accept)
         self.shortcuts.append(shortcut)
         self.surface.interactionStarted.connect(self.player.pause)
+        self.surface.captionSelected.connect(self._select_caption_from_surface)
         self.surface.textEdited.connect(self._set_text)
         self.surface.positionEdited.connect(lambda x, y: self._edit_caption(x=x, y=y))
 
@@ -214,12 +216,14 @@ class SubtitleDialog(QDialog):
                                                          font_family=family),))
             self.timeline = AnimationTimelineController(self.player, self.slider, self.source, self)
             self.timeline.selectionChanged.connect(self._selection_changed)
+            self._refresh_caption_list()
             self._restore_caption_range()
             self._sync_text_controls()
             self.player.seek(self._initial_position)
             self.slider.setEnabled(True)
             self.play_button.setEnabled(True)
             self.text_controls.setEnabled(True)
+            self.caption_controls.setEnabled(True)
             self.ready = True
             self._update_surface()
             self._focus_changed(None, QApplication.focusWidget())
@@ -242,7 +246,7 @@ class SubtitleDialog(QDialog):
         self.status.setText(f"Text visibility range: {start:.3f}s–{end:.3f}s (end excluded)")
 
     def _restore_caption_range(self):
-        caption = self.document.captions[0]
+        caption = self.document.captions[self.active_caption_index]
         boundaries = self.timeline.timeline.boundaries_ms
         start = max(0, min(len(boundaries) - 2, bisect_right(boundaries, self.timing.output_time(caption.start_ms)) - 1))
         end = max(start + 1, min(len(boundaries) - 1, bisect_left(boundaries, self.timing.output_time(caption.end_ms))))
@@ -260,6 +264,27 @@ class SubtitleDialog(QDialog):
             self.status.setText(f"Caption timing: {actual_start:.3f}s–{actual_end:.3f}s · Markers snapped to current frames.")
 
     def _build_text_controls(self, layout):
+        self.caption_controls = QWidget(self)
+        captions = QHBoxLayout(self.caption_controls)
+        captions.setContentsMargins(0, 0, 0, 0)
+        captions.addWidget(QLabel("Caption"))
+        self.caption_combo = QComboBox()
+        self.caption_combo.setMinimumWidth(0)
+        self.caption_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.caption_combo.setAccessibleName("Select caption to edit")
+        self.caption_combo.currentIndexChanged.connect(self._select_caption)
+        captions.addWidget(self.caption_combo, 1)
+        self.add_caption_button = QPushButton("Add caption")
+        self.add_caption_button.setAutoDefault(False)
+        self.add_caption_button.setToolTip("Add an empty caption after the selected caption, keeping its style")
+        self.add_caption_button.clicked.connect(self.add_caption)
+        captions.addWidget(self.add_caption_button)
+        self.delete_caption_button = QPushButton("Delete caption")
+        self.delete_caption_button.setAutoDefault(False)
+        self.delete_caption_button.clicked.connect(self.delete_caption)
+        captions.addWidget(self.delete_caption_button)
+        self.caption_controls.setEnabled(False)
+        layout.addWidget(self.caption_controls)
         self.text_controls = QWidget(self)
         controls = QVBoxLayout(self.text_controls)
         controls.setContentsMargins(0, 0, 0, 0)
@@ -311,7 +336,7 @@ class SubtitleDialog(QDialog):
         layout.addWidget(self.text_controls)
 
     def _sync_text_controls(self):
-        caption = self.document.captions[0]
+        caption = self.document.captions[self.active_caption_index]
         widgets = [self.text_input, self.font_combo, self.color_combo, self.size_spin,
                    self.bold_button, self.italic_button]
         blockers = [QSignalBlocker(widget) for widget in widgets]
@@ -333,15 +358,89 @@ class SubtitleDialog(QDialog):
     def _edit_caption(self, **changes):
         if not self.document.captions:
             return
-        self.document = replace(self.document, captions=(replace(self.document.captions[0], **changes),)
-                                + self.document.captions[1:])
+        captions = list(self.document.captions)
+        captions[self.active_caption_index] = replace(captions[self.active_caption_index], **changes)
+        self.document = replace(self.document, captions=tuple(captions))
+        self._refresh_caption_list()
         self._update_surface()
+
+    def _refresh_caption_list(self):
+        with QSignalBlocker(self.caption_combo):
+            self.caption_combo.clear()
+            for index, caption in enumerate(self.document.captions):
+                text = caption.text.strip().replace("\n", " ") or "Empty caption"
+                start = self.timing.output_time(caption.start_ms) / 1000
+                end = self.timing.output_time(caption.end_ms) / 1000
+                self.caption_combo.addItem(f"{index + 1} · {text[:40]} · {start:.2f}–{end:.2f}s")
+            self.caption_combo.setCurrentIndex(self.active_caption_index if self.document.captions else -1)
+        self.delete_caption_button.setEnabled(bool(self.document.captions))
+
+    def _select_caption(self, index, *, seek=True):
+        if not self.ready or not 0 <= index < len(self.document.captions):
+            return
+        self.player.pause()
+        self.surface._finish_editing()
+        self.active_caption_index = index
+        self.text_controls.setEnabled(True)
+        self.slider.setEnabled(True)
+        with QSignalBlocker(self.caption_combo):
+            self.caption_combo.setCurrentIndex(index)
+        self._restore_caption_range()
+        self._sync_text_controls()
+        if seek:
+            self.player.seek(round(self.timeline.selection_seconds()[0] * 1000))
+        self._update_surface()
+
+    def _select_caption_from_surface(self, index):
+        # A canvas click selects without moving the frame underneath the mouse.
+        self._select_caption(index, seek=False)
+
+    def add_caption(self):
+        if not self.ready or self._has_error:
+            return
+        self.player.pause()
+        boundaries = self.timeline.timeline.boundaries_ms
+        previous = (self.document.captions[self.active_caption_index]
+                    if self.document.captions else None)
+        start = self.timing.output_time(previous.end_ms) if previous else self.player.position_ms
+        if start >= boundaries[-1]:
+            start = self.player.position_ms
+        index = max(0, min(len(boundaries) - 2, bisect_left(boundaries, start)))
+        start_ms = self.timing.source_time(boundaries[index])
+        end_ms = self.timing.source_time(boundaries[-1])
+        caption = (replace(previous, text="", start_ms=start_ms, end_ms=end_ms) if previous else
+                   Caption(start_ms, end_ms, font_family=QFontDatabase.systemFont(QFontDatabase.GeneralFont).family()))
+        self.document = replace(self.document, captions=self.document.captions + (caption,))
+        self.active_caption_index = len(self.document.captions) - 1
+        self._refresh_caption_list()
+        self._select_caption(self.active_caption_index)
+        self.text_input.setFocus()
+
+    def delete_caption(self):
+        if not self.ready or self._has_error or not self.document.captions:
+            return
+        self.player.pause()
+        self.surface._finish_editing()
+        captions = list(self.document.captions)
+        del captions[self.active_caption_index]
+        self.document = replace(self.document, captions=tuple(captions))
+        self.active_caption_index = max(0, min(self.active_caption_index, len(captions) - 1))
+        self._refresh_caption_list()
+        if captions:
+            self._select_caption(self.active_caption_index)
+        else:
+            with QSignalBlocker(self.text_input):
+                self.text_input.clear()
+            self.text_controls.setEnabled(False)
+            self.slider.setEnabled(False)
+            self.status.setText("No captions. Choose Add caption to create one.")
+            self._update_surface()
 
     def _update_surface(self):
         if self.timeline is not None and self.timing is not None and not self._closed:
             timeline = self.timeline.timeline
             frame_start = timeline.boundaries_ms[timeline.frame_index_at(self.player.position_ms)]
-            self.surface.set_document(self.document, self.timing.source_time(frame_start))
+            self.surface.set_document(self.document, self.timing.source_time(frame_start), self.active_caption_index)
 
     def _focus_changed(self, _old, current):
         if self._closed:
@@ -405,6 +504,7 @@ class SubtitleDialog(QDialog):
         self.slider.setEnabled(False)
         self.play_button.setEnabled(False)
         self.text_controls.setEnabled(False)
+        self.caption_controls.setEnabled(False)
         for shortcut in self.shortcuts[:-1]:
             shortcut.setEnabled(False)
 
